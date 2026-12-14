@@ -12,7 +12,6 @@ python server.py
 ```
 
 - 遊客手機版（響應式 PWA）：<http://localhost:8000>
-- 網頁版(不用下載就能執行):<https://nordic-heritage-guide.onrender.com>
 - 資料庫管理者後台：<http://localhost:8000/admin>
 - 執行自動化測試：`python -m unittest discover -s tests -v`
 
