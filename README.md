@@ -12,7 +12,6 @@ python server.py
 ```
 
 - 遊客手機版（響應式 PWA）：<http://localhost:8000>
-- 資料庫管理者後台：<http://localhost:8000/admin>（預設帳號 `admin` / `admin123`，登入後請於遊客版「我的」修改密碼）
 - 執行自動化測試：`python -m unittest discover -s tests -v`
 
 ---
@@ -70,7 +69,3 @@ nordic-heritage-guide/
 
 ---
 
-## 詳細文件
-
-- **[API 串接規格、JSON/CSV 行列定義與資料來源網站清單](docs/API與資料規格.md)**
-- **[部署、手機實測與維護指南](docs/部署與維護指南.md)**
