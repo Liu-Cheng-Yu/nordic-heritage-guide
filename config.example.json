@@ -1,0 +1,42 @@
+{
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8000
+  },
+  "gemini": {
+    "api_key": "",
+    "model": "gemini-flash-latest",
+    "monthly_call_limit": 1500
+  },
+  "google_maps": {
+    "api_key": "",
+    "monthly_call_limit": 1000
+  },
+  "osrm": {
+    "walking_url": "https://routing.openstreetmap.de/routed-foot/route/v1/foot",
+    "driving_url": "https://router.project-osrm.org/route/v1/driving"
+  },
+  "transit_open": {
+    "entur_graphql_url": "https://api.entur.io/journey-planner/v3/graphql",
+    "entur_client_name": "nordic-heritage-guide"
+  },
+  "geocoding": {
+    "photon_url": "https://photon.komoot.io/api/",
+    "nominatim_url": "https://nominatim.openstreetmap.org/search"
+  },
+  "exchange_rate": {
+    "api_url": "https://open.er-api.com/v6/latest/TWD"
+  },
+  "translation": {
+    "mymemory_email": ""
+  },
+  "security": {
+    "default_admin_user": "admin",
+    "default_admin_password": "admin123",
+    "session_hours": 12
+  },
+  "http": {
+    "timeout_seconds": 12,
+    "user_agent": "NordicHeritageGuide/1.1 (Nordic Heritage Travel Guide)"
+  }
+}

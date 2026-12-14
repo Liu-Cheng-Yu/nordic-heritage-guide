@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#16324f">
+  <title>北歐歷史攻略助手 Nordic Heritage Guide</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="/icon.svg" alt=""><span data-i18n="app_title">北歐歷史攻略助手</span></div>
+    <div class="top-actions">
+      <span id="net" class="net on" data-i18n="online">連線中</span>
+      <button id="langBtn" class="chip" type="button">EN</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- 探索：Gemini AI 推薦快捷入口 + 查詢景點 + 國家即時資訊/匯率卡 -->
+    <section id="view-explore" class="view active">
+      <div class="card ai-banner">
+        <div class="row between">
+          <div class="ai-banner-title">
+            <svg class="ai-star-sm" style="color:#4285f4" viewBox="0 0 28 28" aria-hidden="true">
+              <path d="M14 1.5C15.1 9.1 18.9 12.9 26.5 14C18.9 15.1 15.1 18.9 14 26.5C12.9 18.9 9.1 15.1 1.5 14C9.1 12.9 12.9 9.1 14 1.5Z" fill="currentColor"/>
+            </svg>
+            <b data-i18n="rec_title">Gemini AI 旅遊助手</b>
+          </div>
+          <button id="openAiFromExplore" class="chip" type="button">✦ 展開懸浮助手</button>
+        </div>
+        <div class="row" style="flex-wrap:nowrap;margin-top:.45rem">
+          <input id="recQuickInput" type="text" data-i18n-ph="rec_ph" autocomplete="off">
+          <button id="recQuickBtn" class="btn primary" type="button" data-i18n="rec_btn">送出</button>
+        </div>
+      </div>
+      <div class="searchbar">
+        <input id="q" type="search" data-i18n-ph="search_ph" autocomplete="off">
+        <button id="nearBtn" class="btn ghost" type="button" data-i18n="nearby">附近</button>
+      </div>
+      <div class="filters">
+        <div id="countryChips" class="chips"></div>
+        <div id="countryBanner" class="country-banner hidden"></div>
+        <div class="row">
+          <select id="catSel"></select>
+          <label class="check"><input id="unescoChk" type="checkbox"> <span data-i18n="unesco">世界遺產</span></label>
+          <span id="resultCount" class="muted"></span>
+        </div>
+      </div>
+      <div id="placeList" class="list"></div>
+    </section>
+
+    <!-- 地圖（AudioMapView + Nominatim 搜尋 + Wikipedia GeoSearch + AI 路線疊加） -->
+    <section id="view-map" class="view">
+      <div class="map-wrap">
+        <div class="map-search">
+          <input id="mapGeoQ" type="search" data-i18n-ph="map_search_ph" autocomplete="off">
+          <button id="mapGeoBtn" class="btn primary sm" type="button">🔎</button>
+          <button id="mapWikiBtn" class="btn sm" type="button" data-i18n="map_wiki">附近維基</button>
+          <button id="mapClearAi" class="btn danger sm hidden" type="button" data-i18n="map_clear_ai">清除 AI 路線</button>
+        </div>
+        <div id="mapGeoResults" class="geo-drop hidden"></div>
+        <div id="bigMap" class="bigmap"></div>
+      </div>
+      <button id="mapLocate" class="fab" type="button" title="定位">📍</button>
+    </section>
+
+    <!-- AI 辨識（用例 2） -->
+    <section id="view-scan" class="view">
+      <div class="card">
+        <h2 data-i18n="scan_title">AI 歷史建築辨識</h2>
+        <p class="muted" data-i18n="scan_desc"></p>
+        <label class="btn primary block filebtn"><span data-i18n="scan_pick">拍照 / 選擇照片</span>
+          <input id="scanFile" type="file" accept="image/*" capture="environment" hidden></label>
+        <img id="scanPreview" class="preview hidden" alt="">
+        <label class="check"><input id="scanGps" type="checkbox" checked> <span data-i18n="scan_use_gps"></span></label>
+        <button id="scanBtn" class="btn primary block" type="button" disabled data-i18n="scan_btn">開始辨識</button>
+      </div>
+      <div id="scanResult"></div>
+    </section>
+
+    <!-- 行程（用例 4、5 + Nominatim 自訂起點 + Entur 挪威免金鑰大眾運輸） -->
+    <section id="view-trip" class="view">
+      <div class="card">
+        <div class="row between"><h2 data-i18n="trip_title">我的行程</h2><button id="tripClear" class="btn ghost sm" type="button" data-i18n="clear">清空</button></div>
+        <ol id="tripStops" class="stops"></ol>
+        <div class="form-grid">
+          <label><span data-i18n="mode">交通方式</span>
+            <select id="tripMode"><option value="walking" data-i18n="walking">步行</option><option value="transit" data-i18n="transit">大眾運輸</option><option value="driving" data-i18n="driving">開車</option></select></label>
+          <label><span data-i18n="origin">起點</span>
+            <select id="tripOrigin">
+              <option value="first" data-i18n="origin_first">第一個景點</option>
+              <option value="gps" data-i18n="origin_gps">目前位置</option>
+              <option value="custom" data-i18n="origin_custom">自訂地址／車站</option>
+            </select></label>
+        </div>
+        <div id="customOriginBox" class="hidden" style="margin-top:.5rem">
+          <div class="row" style="flex-wrap:nowrap">
+            <input id="customOriginQ" type="text" data-i18n-ph="origin_ph" autocomplete="off">
+            <button id="customOriginBtn" class="btn sm" type="button" data-i18n="geocode_btn">定位</button>
+          </div>
+          <div id="customOriginPicked" class="small muted" style="margin-top:.3rem"></div>
+        </div>
+        <label class="check"><input id="tripOpt" type="checkbox" checked> <span data-i18n="optimize">自動最佳化順序</span></label>
+        <button id="tripPlan" class="btn primary block" type="button" data-i18n="plan">規劃路線</button>
+      </div>
+      <div id="tripResult"></div>
+      <div id="tripMap" class="minimap hidden"></div>
+      <div class="card">
+        <h3 data-i18n="saved_trips">已儲存的行程</h3>
+        <div id="savedTrips"></div>
+      </div>
+    </section>
+
+    <!-- 我的（帳號、收藏、語系、API 狀態） -->
+    <section id="view-me" class="view">
+      <div id="meBox"></div>
+      <div class="card"><h3 data-i18n="about">關於與聲明</h3><p class="muted small" data-i18n="about_text"></p>
+        <p class="muted small" id="svcStatus"></p></div>
+    </section>
+  </main>
+
+  <!-- 景點詳細頁（全螢幕） -->
+  <div id="detail" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-head"><button id="detailClose" class="btn ghost" type="button">←</button><span id="detailTitle"></span></div>
+    <div id="detailBody" class="sheet-body"></div>
+  </div>
+
+  <!-- 懸浮可拖移 Gemini 風格 AI 助手球（類似 Google Maps 上的 Gemini） -->
+  <div id="aiFab" class="ai-fab" role="button" tabindex="0" aria-label="Gemini AI">
+    <span class="ai-ring"></span>
+    <span class="ai-fab-inner">
+      <svg class="ai-star" viewBox="0 0 28 28" aria-hidden="true">
+        <path d="M14 1.5C15.1 9.1 18.9 12.9 26.5 14C18.9 15.1 15.1 18.9 14 26.5C12.9 18.9 9.1 15.1 1.5 14C9.1 12.9 12.9 9.1 14 1.5Z" fill="currentColor"/>
+      </svg>
+      <small class="ai-fab-lbl">AI</small>
+    </span>
+    <span id="aiTip" class="ai-tip" data-i18n="ai_hint">可拖移 · 點擊問 AI</span>
+  </div>
+
+  <!-- 可拖移 / 可縮放懸浮 Gemini AI 對話面板 -->
+  <section id="aiPanel" class="ai-panel hidden" aria-label="Gemini AI Assistant">
+    <div id="aiHead" class="ai-head">
+      <div class="ai-grip" aria-hidden="true"></div>
+      <div class="ai-head-row">
+        <div class="ai-title">
+          <svg class="ai-star-sm" viewBox="0 0 28 28" aria-hidden="true">
+            <path d="M14 1.5C15.1 9.1 18.9 12.9 26.5 14C18.9 15.1 15.1 18.9 14 26.5C12.9 18.9 9.1 15.1 1.5 14C9.1 12.9 12.9 9.1 14 1.5Z" fill="currentColor"/>
+          </svg>
+          <span data-i18n="rec_title">Gemini AI 旅遊助手</span>
+        </div>
+        <div class="ai-head-acts">
+          <span id="aiCtx" class="ai-ctx"></span>
+          <button id="aiReset" class="ai-ico" type="button" title="重置位置">⌖</button>
+          <button id="aiClose" class="ai-ico" type="button" title="關閉">✕</button>
+        </div>
+      </div>
+    </div>
+    <div id="aiQuick" class="ai-quick"></div>
+    <div id="aiMsgs" class="ai-msgs"></div>
+    <div class="ai-input-bar">
+      <input id="aiInput" type="text" data-i18n-ph="rec_ph" autocomplete="off">
+      <button id="aiVoice" class="ai-ico-btn hidden" type="button" title="語音輸入">🎤</button>
+      <button id="aiSend" class="ai-send" type="button" aria-label="Send">✦</button>
+    </div>
+  </section>
+
+  <nav class="tabbar">
+    <button class="tab active" data-view="explore" type="button"><span>🔎</span><b data-i18n="tab_explore">探索</b></button>
+    <button class="tab" data-view="map" type="button"><span>🗺️</span><b data-i18n="tab_map">地圖</b></button>
+    <button class="tab" data-view="scan" type="button"><span>📷</span><b data-i18n="tab_scan">AI辨識</b></button>
+    <button class="tab" data-view="trip" type="button"><span>🧭</span><b data-i18n="tab_trip">行程</b><i id="tripBadge" class="badge hidden">0</i></button>
+    <button class="tab" data-view="me" type="button"><span>👤</span><b data-i18n="tab_me">我的</b></button>
+  </nav>
+  <div id="toast" class="toast"></div>
+
+  <script src="/vendor/leaflet/leaflet.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

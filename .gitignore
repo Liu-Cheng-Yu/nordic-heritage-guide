@@ -1,0 +1,10 @@
+# 切勿將含真實 API Key 的設定檔與本機資料庫推上 GitHub（章程 A9 / B1 資安規範）
+config.json
+data/heritage.db
+data/heritage.db-journal
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+tools/cloudflared.exe
+tools/cloudflared

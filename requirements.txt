@@ -1,0 +1,2 @@
+# 本專案完全使用 Python 標準函式庫 + SQLite，無須安裝任何第三方套件。
+# 保留此檔供 Render / Railway / Zeabur 等平台自動辨識為 Python 專案。

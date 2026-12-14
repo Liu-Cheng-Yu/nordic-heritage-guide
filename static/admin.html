@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>後台管理 · 北歐歷史攻略助手</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/admin.css">
+</head>
+<body class="admin">
+  <header class="topbar">
+    <div class="brand"><img src="/icon.svg" alt=""><span>後台管理 AdminUI</span></div>
+    <div class="top-actions"><a class="chip" href="/">← 遊客版</a><button id="logoutBtn" class="chip hidden" type="button">登出</button></div>
+  </header>
+
+  <main class="wide">
+    <div id="loginBox" class="card narrow">
+      <h2>資料庫管理者登入</h2>
+      <form id="loginForm">
+        <input id="lu" type="text" placeholder="帳號" autocomplete="username" required>
+        <input id="lp" type="password" placeholder="密碼" autocomplete="current-password" required style="margin-top:.5rem">
+        <button id="loginBtn" class="btn primary block" type="submit">登入</button>
+      </form>
+      <p class="small muted">預設帳號 admin / admin123，請登入後於遊客版「我的 → 修改密碼」變更。</p>
+    </div>
+
+    <div id="adminApp" class="hidden">
+      <nav class="admin-tabs">
+        <button class="chip active" data-tab="dash" type="button">📊 儀表板</button>
+        <button class="chip" data-tab="places" type="button">🏛️ 景點與文史</button>
+        <button class="chip" data-tab="apis" type="button">🔌 API 與 JSON 串接</button>
+        <button class="chip" data-tab="io" type="button">⇅ 匯入 / 匯出</button>
+        <button class="chip" data-tab="itins" type="button">🧭 使用者行程</button>
+        <button class="chip" data-tab="audit" type="button">📝 稽核日誌</button>
+      </nav>
+
+      <section id="tab-dash" class="atab"></section>
+
+      <section id="tab-apis" class="atab hidden">
+        <div class="card">
+          <div class="row between">
+            <h3>🌐 外部 API 即時連線測試（共 9 項）</h3>
+            <button id="probeApisBtn" class="btn primary sm" type="button">⚡ 一鍵測試全部 API 連線</button>
+          </div>
+          <p class="small muted">包含免金鑰即時 API（Entur 挪威大眾運輸、OSRM、Wikipedia REST＋GeoSearch、Open-Meteo、Nominatim、Open Exchange Rates、MyMemory）與選填金鑰 API（Gemini、Google Routes）。</p>
+          <div class="table-wrap"><table class="tbl" id="apiProbeTable"><tr><td class="muted">點擊右上角「一鍵測試全部 API 連線」執行即時探測</td></tr></table></div>
+        </div>
+        <div class="card">
+          <h3>🔑 config.json 設定（金鑰加密遮罩，儲存即生效免重啟）</h3>
+          <form id="cfgForm">
+            <div class="fgrid">
+              <label>Gemini API Key <small>(選填；留空不覆寫原金鑰)</small><input name="gemini_key" type="password" placeholder="貼上新金鑰或留空保持不變" autocomplete="off"></label>
+              <label>Gemini 模型 <small>(gemini.model)</small><input name="gemini_model" type="text"></label>
+              <label>Gemini 月呼叫上限<input name="gemini_limit" type="number" min="0"></label>
+              <label>Google Routes API Key <small>(選填)</small><input name="gmaps_key" type="password" placeholder="貼上新金鑰或留空保持不變" autocomplete="off"></label>
+              <label>Google Routes 月呼叫上限<input name="gmaps_limit" type="number" min="0"></label>
+              <label>MyMemory Email <small>(選填，提高免費翻譯額度)</small><input name="mymemory_email" type="email"></label>
+              <label class="full">HTTP User-Agent <small>(Wikipedia / Nominatim 規範)</small><input name="user_agent" type="text"></label>
+            </div>
+            <div class="row" style="margin-top:.8rem">
+              <button id="cfgSaveBtn" class="btn primary" type="submit">💾 儲存至 config.json</button>
+              <span id="cfgState" class="small muted"></span>
+            </div>
+          </form>
+        </div>
+        <div class="card">
+          <div class="row between">
+            <h3>📁 專案 JSON 資料檔狀態與雙向同步</h3>
+            <div class="row">
+              <button id="syncFromSeed" class="btn sm" type="button">⬇️ 從 Seed JSON 同步至資料庫</button>
+              <button id="syncToJson" class="btn sm primary" type="button">⬆️ 將資料庫寫回 JSON 檔</button>
+            </div>
+          </div>
+          <div class="table-wrap"><table class="tbl" id="jsonFilesTable"></table></div>
+        </div>
+      </section>
+
+      <section id="tab-places" class="atab hidden">
+        <div class="card">
+          <div class="row">
+            <input id="aq" type="search" placeholder="搜尋名稱 / 城市 / 編號" style="max-width:260px">
+            <select id="acountry"><option value="">全部國家</option><option>DK</option><option>NO</option><option>SE</option><option>FI</option><option>IS</option></select>
+            <select id="astatus"><option value="">全部狀態</option><option value="active">上架</option><option value="inactive">下架</option><option value="unverified">資訊待確認</option></select>
+            <button id="newPlace" class="btn primary" type="button">＋ 新增景點</button>
+            <span id="acount" class="muted small"></span>
+          </div>
+        </div>
+        <div class="card table-wrap"><table class="tbl" id="placeTable"></table></div>
+      </section>
+
+      <section id="tab-io" class="atab hidden">
+        <div class="card">
+          <h3>匯出</h3>
+          <div class="row">
+            <button class="btn" data-export="json" type="button">places.json（含 histories）</button>
+            <button class="btn" data-export="csv-places" type="button">places.csv</button>
+            <button class="btn" data-export="csv-histories" type="button">histories.csv</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>匯入（同編號＝更新，無編號＝新增）</h3>
+          <div class="row">
+            <select id="impFmt"><option value="json">JSON（places 陣列）</option><option value="csv-places">CSV：places</option><option value="csv-histories">CSV：histories</option></select>
+            <input id="impFile" type="file" accept=".json,.csv,application/json,text/csv">
+            <button id="impBtn" class="btn primary" type="button">匯入</button>
+          </div>
+          <p class="small muted">欄位定義見 docs/API與資料規格.md；CSV 範本可直接用「匯出」產生後修改。</p>
+          <pre id="impOut" class="pre"></pre>
+        </div>
+        <div class="card">
+          <h3>快取</h3>
+          <div class="row">
+            <button class="btn" data-clear="guide:" type="button">清除 AI 解說快取</button>
+            <button class="btn" data-clear="wiki:" type="button">清除圖片快取</button>
+            <button class="btn" data-clear="tr:" type="button">清除翻譯快取</button>
+            <button class="btn danger" data-clear="" type="button">全部清除</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-itins" class="atab hidden"><div class="card table-wrap"><table class="tbl" id="itinTable"></table></div></section>
+      <section id="tab-audit" class="atab hidden"><div class="card table-wrap"><table class="tbl" id="auditTable"></table></div></section>
+    </div>
+  </main>
+
+  <!-- 編輯表單 -->
+  <div id="editor" class="sheet hidden">
+    <div class="sheet-head"><button id="edClose" class="btn ghost" type="button">←</button><span id="edTitle">編輯景點</span></div>
+    <div class="sheet-body"><div class="card wide-card">
+      <form id="placeForm"><div id="formFields" class="fgrid"></div>
+        <div class="row" style="margin-top:1rem">
+          <button id="saveBtn" class="btn primary" type="submit">💾 儲存（格式校驗 → 寫入 → 稽核日誌）</button>
+          <button id="todayBtn" class="btn" type="button">✔ 標記今日已查核</button>
+          <span id="formErr" class="small" style="color:var(--red)"></span>
+        </div>
+      </form>
+      <hr>
+      <div class="row between"><h3>📜 歷史故事（histories）</h3><button id="addHist" class="btn sm" type="button">＋ 新增史料</button></div>
+      <div id="histList"></div>
+    </div></div>
+  </div>
+  <div id="toast" class="toast"></div>
+
+  <script src="/js/i18n.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

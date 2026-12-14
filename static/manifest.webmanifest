@@ -1,0 +1,10 @@
+{
+  "name": "北歐歷史攻略助手 Nordic Heritage Guide",
+  "short_name": "北歐攻略",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fa",
+  "theme_color": "#16324f",
+  "lang": "zh-Hant",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
