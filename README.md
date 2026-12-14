@@ -12,7 +12,7 @@ python server.py
 ```
 
 - 遊客手機版（響應式 PWA）：<http://localhost:8000>
-- 網頁版(不須下載就能執行):<https://nordic-heritage-guide.onrender.com>
+- 網頁版(不用下載就能執行):<https://nordic-heritage-guide.onrender.com>
 - 執行自動化測試：`python -m unittest discover -s tests -v`
 
 ---
