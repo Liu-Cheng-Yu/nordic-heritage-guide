@@ -24,10 +24,13 @@ class AuthService:
         uid = self.repo.create_user(username, password, name=name, lang=lang if lang in LANGS else "zh-TW")
         return self.login(username, password)
 
-    def login(self, username, password):
+    def login(self, username, password, allowed_role=None):
         u = self.repo.get_user_by_username((username or "").strip())
         if not u or hash_password(password or "", u["salt"])[0] != u["password_hash"]:
-            return {"ok": False, "error": "帳號或密碼錯誤"}
+            return {"ok": False, "code": 401, "error": "帳號或密碼錯誤"}
+        if allowed_role and u["role"] != allowed_role:
+            msg = "管理員帳號不可從前台登入，請使用專屬後台入口" if u["role"] == "admin" else "權限不足，僅限資料庫管理者"
+            return {"ok": False, "code": 403, "error": msg}
         token = self.repo.create_session(u["id"], config.get("security", "session_hours", 12))
         return {"ok": True, "token": token, "user": self.repo.getUserById(u["id"])}
 

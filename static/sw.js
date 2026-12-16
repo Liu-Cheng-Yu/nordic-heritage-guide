@@ -1,5 +1,6 @@
 /* Service Worker v2：App Shell 採「網路優先、斷網退回快取」，確保更新畫面立即生效且離線仍可開啟 */
-const VERSION = "nhg-v4";
+const VERSION = "nhg-v6";
+const PRIVATE_API_PREFIXES = ["/api/admin", "/api/me", "/api/favorites", "/api/itineraries", "/api/auth", "/api/bootstrap"];
 const SHELL = ["/", "/index.html", "/css/app.css", "/js/i18n.js", "/js/api.js", "/js/app.js", "/icon.svg",
   "/manifest.webmanifest", "/vendor/leaflet/leaflet.js", "/vendor/leaflet/leaflet.css"];
 
@@ -24,7 +25,7 @@ self.addEventListener("fetch", e => {
   }
   if (url.origin !== location.origin) return;
   if (url.pathname.startsWith("/api/")) {
-    if (url.pathname.startsWith("/api/admin") || url.pathname === "/api/me") return;
+    if (PRIVATE_API_PREFIXES.some(p => url.pathname.startsWith(p))) return;
     e.respondWith(fetch(e.request).then(r => {
       if (r.ok) { const cp = r.clone(); caches.open("nhg-api").then(c => c.put(e.request, cp)); }
       return r;

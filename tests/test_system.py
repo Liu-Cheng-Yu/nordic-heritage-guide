@@ -61,7 +61,7 @@ class NordicHeritageSystemTest(unittest.TestCase):
             return e.code, parsed, dict(e.headers)
 
     def login_admin(self):
-        code, res, _ = self.req("POST", "/api/auth/login", {"username": "admin", "password": "admin123"})
+        code, res, _ = self.req("POST", "/api/admin/auth/login", {"username": "admin", "password": "admin123"})
         self.assertEqual(code, 200)
         return res["token"]
 
@@ -314,16 +314,102 @@ class NordicHeritageSystemTest(unittest.TestCase):
         for ccy in ("DKK", "NOK", "SEK", "EUR", "ISK"):
             self.assertIn(ccy, fx["to_twd"])
 
-        # 後台 config 遮罩檢視 & JSON 檔案狀態
+        # 後台 config 不回傳密碼與完整金鑰 & JSON 檔案狀態
         tok = self.login_admin()
         code, cfg, _ = self.req("GET", "/api/admin/config", token=tok)
         self.assertEqual(code, 200)
-        self.assertEqual(cfg["security"]["default_admin_password"], "********")
+        self.assertNotIn("default_admin_password", cfg["security"])
+        self.assertNotIn("api_key", cfg["gemini"])
+        self.assertIn("api_key_tail", cfg["gemini"])
 
         code, files, _ = self.req("GET", "/api/admin/json-files", token=tok)
         self.assertEqual(code, 200)
         self.assertEqual(len(files), 8)
         self.assertTrue(all(f["exists"] for f in files))
+
+    # ---------- 12. 資安加固驗證（前後台隔離、禁提權、隱藏入口、暴力破解鎖定） ----------
+    def test_12_security_hardening(self):
+        # 1. 前端嘗試偽造 role="admin" 註冊 → 強制仍為 tourist
+        code, reg, _ = self.req("POST", "/api/auth/register", {
+            "username": "hacker01", "password": "password123", "name": "FakeAdmin", "role": "admin"
+        })
+        self.assertEqual(code, 200)
+        self.assertEqual(reg["user"]["role"], "tourist")
+
+        # 2. 一般旅客帳號不可從後台專屬端點登入 → 403
+        code, _, _ = self.req("POST", "/api/admin/auth/login", {"username": "hacker01", "password": "password123"},
+                              headers={"X-Forwarded-For": "10.0.0.1"})
+        self.assertEqual(code, 403)
+
+        # 3. 管理員帳號不可從前台公開端點登入 → 403
+        code, _, _ = self.req("POST", "/api/auth/login", {"username": "admin", "password": "admin123"},
+                              headers={"X-Forwarded-For": "10.0.0.2"})
+        self.assertEqual(code, 403)
+
+        # 4. 禁止直接存取 /admin.html → 404
+        code, _, _ = self.req("GET", "/admin.html")
+        self.assertEqual(code, 404)
+
+        # 5. 設定自訂隱藏後台路徑 ADMIN_PATH → 舊 /admin 回 404，新路徑回 200
+        old_path = server.config.CONFIG["security"]["admin_path"]
+        try:
+            server.config.CONFIG["security"]["admin_path"] = "/secret-ops-9x7k"
+            self.assertEqual(self.req("GET", "/admin")[0], 404)
+            self.assertEqual(self.req("GET", "/secret-ops-9x7k")[0], 200)
+        finally:
+            server.config.CONFIG["security"]["admin_path"] = old_path
+
+        # 6. 同 IP / 同帳號連續 5 次登入失敗 → 第 6 次觸發 429 鎖定
+        self.app.clear_login_fail("10.0.0.99", "admin")
+        for _ in range(5):
+            c, _, _ = self.req("POST", "/api/admin/auth/login", {"username": "admin", "password": "wrong"},
+                               headers={"X-Forwarded-For": "10.0.0.99"})
+            self.assertEqual(c, 401)
+        c6, err6, _ = self.req("POST", "/api/admin/auth/login", {"username": "admin", "password": "admin123"},
+                               headers={"X-Forwarded-For": "10.0.0.99"})
+        self.assertEqual(c6, 429)
+        self.assertIn("過多", err6["error"])
+
+        # 7. 註冊防灌帳號限流（同 IP 超過 3 次 → 429）
+        for i in range(3):
+            rc, _, _ = self.req("POST", "/api/auth/register", {"username": f"flood_{i}", "password": "password123"},
+                                headers={"X-Forwarded-For": "10.0.0.88"})
+            self.assertEqual(rc, 200)
+        rc4, _, _ = self.req("POST", "/api/auth/register", {"username": "flood_3", "password": "password123"},
+                             headers={"X-Forwarded-For": "10.0.0.88"})
+        self.assertEqual(rc4, 429)
+
+        # 8. 匯入防 Stored XSS + 錯誤 JSON 回 400（不回 500 洩漏 Python 例外）
+        self.app.clear_login_fail("10.0.0.50", "admin")
+        code, adm, _ = self.req("POST", "/api/admin/auth/login", {"username": "admin", "password": "admin123"},
+                                headers={"X-Forwarded-For": "10.0.0.50"})
+        self.assertEqual(code, 200)
+        atok = adm["token"]
+        bad_code, bad_err, _ = self.req("POST", "/api/admin/import", {"format": "json", "content": "{bad json"}, token=atok)
+        self.assertEqual(bad_code, 400)
+        self.assertNotIn("Expecting property name", str(bad_err))
+
+        xss_item = {
+            "country": "DK", "city_zh": "哥本哈根", "city_en": "Copenhagen",
+            "name_zh": "乾淨古蹟<script>alert(1)</script><img src=x onerror=alert(2)>", "name_en": "Clean Site",
+            "category": "castle", "lat": 55.68, "lng": 12.57, "summary_zh": "<b>簡介</b>",
+            "source_name": "Test", "source_url": "https://example.com", "license": "CC0"
+        }
+        ic, ires, _ = self.req("POST", "/api/admin/import", {"format": "json", "content": [xss_item]}, token=atok)
+        self.assertEqual(ic, 200)
+        self.assertEqual(ires["imported"], 1)
+        _, found, _ = self.req("GET", "/api/places?q=Clean+Site")
+        self.assertTrue(found)
+        self.assertNotIn("<script>", found[0]["name_zh"])
+        self.assertNotIn("<img", found[0]["name_zh"])
+        self.assertEqual(found[0]["summary_zh"], "簡介")
+        self.req("DELETE", f"/api/admin/places/{found[0]['id']}", token=atok)
+
+        # 9. 安全標頭（Permissions-Policy、HSTS、隱藏 Server 版本）
+        _, _, hdrs = self.req("GET", "/api/health", headers={"X-Forwarded-Proto": "https"})
+        self.assertIn("Permissions-Policy", hdrs)
+        self.assertIn("Strict-Transport-Security", hdrs)
+        self.assertEqual(hdrs.get("Server"), "Server")
 
 
 if __name__ == "__main__":

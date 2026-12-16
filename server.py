@@ -55,6 +55,51 @@ class App:
         self.guide = GuideWorkflowService(self.repo, self.llm, self.narrator, self.translator, self.query, self.fx)
         self._recent = {}
         self._recent_lock = threading.Lock()
+        self._login_fails = {}     # key (ip or user:name) -> [timestamps]
+        self._reg_attempts = {}    # ip -> [timestamps]
+
+    def check_login_rate(self, ip, username="", limit=5, window=300):
+        """防暴力破解：同一 IP 或同一帳號於 5 分鐘內失敗達 5 次則鎖定 5 分鐘。"""
+        now = time.time()
+        keys = [f"ip:{ip}"] + ([f"u:{username.strip().lower()}"] if username else [])
+        with self._recent_lock:
+            for k in keys:
+                ts = [t for t in self._login_fails.get(k, []) if now - t < window]
+                self._login_fails[k] = ts
+                if len(ts) >= limit:
+                    return False
+        return True
+
+    def record_login_fail(self, ip, username="", endpoint="login"):
+        now = time.time()
+        keys = [f"ip:{ip}"] + ([f"u:{username.strip().lower()}"] if username else [])
+        max_cnt = 0
+        with self._recent_lock:
+            for k in keys:
+                ts = [t for t in self._login_fails.get(k, []) if now - t < 300]
+                ts.append(now)
+                self._login_fails[k] = ts
+                max_cnt = max(max_cnt, len(ts))
+        if max_cnt >= 5:
+            self.repo.audit(username or "unknown", "login_lockout", "auth", ip, f"{endpoint} 連續失敗 {max_cnt} 次")
+
+    def clear_login_fail(self, ip, username=""):
+        with self._recent_lock:
+            self._login_fails.pop(f"ip:{ip}", None)
+            if username:
+                self._login_fails.pop(f"u:{username.strip().lower()}", None)
+
+    def check_register_rate(self, ip, limit=3, window=900):
+        """防大量灌帳號：同一 IP 於 15 分鐘內最多註冊 3 次。"""
+        now = time.time()
+        with self._recent_lock:
+            ts = [t for t in self._reg_attempts.get(ip, []) if now - t < window]
+            if len(ts) >= limit:
+                self._reg_attempts[ip] = ts
+                return False
+            ts.append(now)
+            self._reg_attempts[ip] = ts
+        return True
 
     def is_duplicate(self, req_id, window=8):
         """防止使用者連按兩次送出：同一個 X-Request-Id 在 window 秒內只處理一次。"""
@@ -274,6 +319,9 @@ def bootstrap(app, req):
 # ===================== 帳號 =====================
 @route("POST", "/api/auth/register")
 def register(app, req):
+    if not app.check_register_rate(req.client_ip):
+        app.repo.audit("unknown", "register_throttled", "auth", req.client_ip, "超過註冊速率上限")
+        raise HttpError(429, "註冊次數過多，請 15 分鐘後再試")
     b = req.body
     r = app.auth.register(b.get("username"), b.get("password"), b.get("name", ""), b.get("preferred_lang", "zh-TW"))
     if not r["ok"]:
@@ -283,9 +331,30 @@ def register(app, req):
 
 @route("POST", "/api/auth/login")
 def login(app, req):
-    r = app.auth.login(req.body.get("username"), req.body.get("password"))
+    """前台旅客專屬登入：禁止管理員帳號從前台登入，並具防暴力破解鎖定。"""
+    uname = req.body.get("username", "")
+    if not app.check_login_rate(req.client_ip, uname):
+        raise HttpError(429, "登入嘗試過多，請 5 分鐘後再試")
+    r = app.auth.login(uname, req.body.get("password"), allowed_role="tourist")
     if not r["ok"]:
-        raise HttpError(401, r["error"])
+        app.record_login_fail(req.client_ip, uname, "tourist_login")
+        raise HttpError(r.get("code", 401), r["error"])
+    app.clear_login_fail(req.client_ip, uname)
+    return r
+
+
+@route("POST", "/api/admin/auth/login")
+def admin_login(app, req):
+    """後台管理員專屬登入：僅允許 admin 角色，獨立於前台並具防暴力破解鎖定。"""
+    uname = req.body.get("username", "")
+    if not app.check_login_rate(req.client_ip, uname):
+        raise HttpError(429, "後台登入嘗試過多，請 5 分鐘後再試")
+    r = app.auth.login(uname, req.body.get("password"), allowed_role="admin")
+    if not r["ok"]:
+        app.record_login_fail(req.client_ip, uname, "admin_login")
+        raise HttpError(r.get("code", 401), r["error"])
+    app.clear_login_fail(req.client_ip, uname)
+    app.repo.audit(r["user"]["username"], "admin_login", "auth", req.client_ip, "後台登入成功")
     return r
 
 
@@ -448,8 +517,13 @@ def admin_history_delete(app, req, hid):
 def admin_import(app, req):
     fmt, kind, content = req.body.get("format", "json"), req.body.get("kind", "places"), req.body.get("content", "")
     if fmt == "csv":
+        if not isinstance(content, str):
+            raise HttpError(400, "CSV 內容格式錯誤")
         return app.admin.import_csv(content, kind, req.user["username"])
-    data = json.loads(content) if isinstance(content, str) else content
+    try:
+        data = json.loads(content) if isinstance(content, str) else content
+    except (ValueError, TypeError):
+        raise HttpError(400, "JSON 格式錯誤，請檢查語法後重試")
     if not isinstance(data, list):
         raise HttpError(400, "JSON 內容必須是陣列")
     return app.admin.import_json(data, req.user["username"])
@@ -526,16 +600,17 @@ class RawResponse:
 
 
 class Request:
-    def __init__(self, query, body, token, user):
-        self.query, self.body, self.token, self.user = query, body, token, user
+    def __init__(self, query, body, token, user, client_ip="127.0.0.1"):
+        self.query, self.body, self.token, self.user, self.client_ip = query, body, token, user, client_ip
 
     def _replace_body(self, body):
-        return Request(self.query, body, self.token, self.user)
+        return Request(self.query, body, self.token, self.user, self.client_ip)
 
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "geolocation=(self), camera=(self), microphone=(self), payment=(), usb=()",
     "Content-Security-Policy": ("default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; "
                                 "script-src 'self'; connect-src 'self' https://tile.openstreetmap.org https://*.tile.openstreetmap.org; media-src 'self' blob:; frame-ancestors 'none'"),
 }
@@ -543,7 +618,11 @@ SECURITY_HEADERS = {
 
 def make_handler(app):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "NordicHeritageGuide/" + VERSION
+        server_version = "Server"
+        sys_version = ""
+
+        def version_string(self):
+            return "Server"
 
         def log_message(self, fmt, *args):
             sys.stderr.write("[%s] %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
@@ -551,6 +630,8 @@ def make_handler(app):
         def _send(self, status, payload, ctype="application/json; charset=utf-8", extra=None):
             data = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False).encode("utf-8")
             hdrs = {**SECURITY_HEADERS, **(extra or {})}
+            if hasattr(self, "headers") and self.headers and (self.headers.get("X-Forwarded-Proto") or "").lower() == "https":
+                hdrs["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
             ae = (self.headers.get("Accept-Encoding") or "") if hasattr(self, "headers") and self.headers else ""
             if "gzip" in ae and len(data) >= 1024 and any(x in ctype for x in ("json", "text/", "javascript", "svg")):
                 data = gzip.compress(data, compresslevel=5)
@@ -599,6 +680,8 @@ def make_handler(app):
                 auth = self.headers.get("Authorization", "")
                 token = auth[7:] if auth.startswith("Bearer ") else ""
                 user = app.repo.session_user(token)
+                xff = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+                client_ip = xff or (self.client_address[0] if self.client_address else "127.0.0.1")
                 for m, rx, need, fn in ROUTES:
                     mt = rx.match(path)
                     if m == method and mt:
@@ -608,7 +691,7 @@ def make_handler(app):
                             raise HttpError(403, "權限不足，僅限資料庫管理者")
                         if method == "POST" and app.is_duplicate(self.headers.get("X-Request-Id")):
                             raise HttpError(409, "請勿重複送出，系統正在處理中")
-                        result = fn(app, Request(query, body, token, user), **mt.groupdict())
+                        result = fn(app, Request(query, body, token, user, client_ip), **mt.groupdict())
                         if isinstance(result, RawResponse):
                             extra = {"Content-Disposition": f'attachment; filename="{result.filename}"'} if result.filename else None
                             return self._send(200, result.data, result.ctype, extra)
@@ -618,14 +701,19 @@ def make_handler(app):
                 raise HttpError(404, "找不到 API：" + path)
             except HttpError as e:
                 self._send(e.status, {"ok": False, "error": e.message})
-            except Exception as e:
+            except Exception:
                 traceback.print_exc()
-                self._send(500, {"ok": False, "error": "伺服器錯誤：" + str(e)[:200]})
+                self._send(500, {"ok": False, "error": "伺服器內部錯誤，請稍後再試"})
 
         def _static(self, path):
-            if path in ("/", ""):
+            admin_route = "/" + (config.get("security", "admin_path", "/admin") or "/admin").strip("/")
+            clean = path.rstrip("/") or "/"
+            if clean == "/":
                 path = "/index.html"
-            elif path in ("/admin", "/admin/"):
+            elif clean == "/admin.html":
+                # 禁止直接存取 /admin.html 繞過隱藏式後台路徑
+                return self._send(404, "Not Found".encode(), "text/plain; charset=utf-8")
+            elif clean == admin_route:
                 path = "/admin.html"
             full = os.path.normpath(os.path.join(config.STATIC_DIR, path.lstrip("/")))
             if not full.startswith(os.path.normpath(config.STATIC_DIR)) or not os.path.isfile(full):

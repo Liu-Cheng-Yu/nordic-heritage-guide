@@ -16,6 +16,16 @@ from .adapters import ExternalAPIError, haversine_m
 from .entities import CATEGORIES, COUNTRY_CODES, PLACE_FIELDS, HISTORY_FIELDS, coerce
 
 STALE_DAYS = 180
+_SCRIPT_RE = re.compile(r"<(script|style|iframe|object|embed)[^>]*>.*?</\1>", re.I | re.S)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def sanitize_text(val):
+    """清除潛在 HTML / Script 標籤，防止 Stored XSS。"""
+    if not isinstance(val, str):
+        return val
+    s = _SCRIPT_RE.sub("", val)
+    return _TAG_RE.sub("", s).strip()
 
 
 def info_status(place):
@@ -218,11 +228,19 @@ class HeritageAdminService:
         for name, typ, _, _ in PLACE_FIELDS:
             if name in raw and raw[name] is not None:
                 try:
-                    p[name] = coerce(raw[name], typ)
+                    val = coerce(raw[name], typ)
+                    if isinstance(val, str):
+                        val = sanitize_text(val)
+                    elif isinstance(val, list):
+                        val = [sanitize_text(x) for x in val if sanitize_text(x)]
+                    p[name] = val
                 except ValueError:
-                    p[name] = raw[name]
-        if "histories" in raw:
-            p["histories"] = raw["histories"]
+                    p[name] = sanitize_text(raw[name])
+        if "histories" in raw and isinstance(raw["histories"], list):
+            p["histories"] = [
+                {k: (sanitize_text(v) if isinstance(v, str) else v) for k, v in h.items()}
+                for h in raw["histories"] if isinstance(h, dict)
+            ]
         return p
 
     def save(self, raw, username):
@@ -255,7 +273,8 @@ class HeritageAdminService:
         h = {}
         for name, typ, required, desc in HISTORY_FIELDS:
             if name in raw and raw[name] is not None:
-                h[name] = coerce(raw[name], typ)
+                val = coerce(raw[name], typ)
+                h[name] = sanitize_text(val) if isinstance(val, str) else val
         errs = [f"缺少必填欄位 {n}" for n, _, req, _ in HISTORY_FIELDS if req and n != "id" and not str(h.get(n) or "").strip()]
         if h.get("place_id") and not self.repo.queryHeritageDB(h["place_id"], include_inactive=True):
             errs.append("place_id 不存在")

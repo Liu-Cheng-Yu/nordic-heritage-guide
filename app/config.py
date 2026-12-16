@@ -47,6 +47,7 @@ ENV_MAP = {
     "MYMEMORY_EMAIL": ("translation", "mymemory_email"),
     "DEFAULT_ADMIN_USER": ("security", "default_admin_user"),
     "DEFAULT_ADMIN_PASSWORD": ("security", "default_admin_password"),
+    "ADMIN_PATH": ("security", "admin_path"),
 }
 INT_ENV_MAP = {
     "PORT": ("server", "port"),
@@ -89,23 +90,23 @@ def get(section, key, default=None):
     return CONFIG.get(section, {}).get(key, default)
 
 
-def mask_secret(val):
+def mask_tail(val):
     s = str(val or "").strip()
     if not s:
         return ""
-    if len(s) <= 8:
-        return "*" * len(s)
-    return s[:4] + "…" + s[-4:]
+    return "…" + s[-4:] if len(s) >= 4 else "****"
 
 
 def public_config():
-    """供後台檢視的安全版設定（金鑰與預設密碼一律遮罩）。"""
+    """供後台檢視的安全版設定：絕不回傳密碼與完整金鑰，金鑰僅回傳 *_set 與末 4 碼。"""
     c = copy.deepcopy(CONFIG)
     c["gemini"]["api_key_set"] = bool(c["gemini"].get("api_key"))
-    c["gemini"]["api_key"] = mask_secret(c["gemini"].get("api_key"))
+    c["gemini"]["api_key_tail"] = mask_tail(c["gemini"].get("api_key"))
+    c["gemini"].pop("api_key", None)
     c["google_maps"]["api_key_set"] = bool(c["google_maps"].get("api_key"))
-    c["google_maps"]["api_key"] = mask_secret(c["google_maps"].get("api_key"))
-    c["security"]["default_admin_password"] = "********"
+    c["google_maps"]["api_key_tail"] = mask_tail(c["google_maps"].get("api_key"))
+    c["google_maps"].pop("api_key", None)
+    c.get("security", {}).pop("default_admin_password", None)
     return c
 
 

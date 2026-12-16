@@ -31,7 +31,7 @@
   $("#loginForm").onsubmit = e => {
     e.preventDefault();
     withBusy($("#loginBtn"), async () => {
-      const r = await API.post("/api/auth/login", { username: $("#lu").value, password: $("#lp").value });
+      const r = await API.post("/api/admin/auth/login", { username: $("#lu").value, password: $("#lp").value });
       if (r.user.role !== "admin") throw new Error("權限錯誤，拒絕存取");
       localStorage.setItem("token", r.token); checkAuth();
     });
@@ -63,7 +63,19 @@
           <div class="bar"><i style="width:${Math.min(100, n / 30 * 100)}%"></i></div></div>`; }).join("")}</div>
       <div class="card"><h3>本月外部 API 呼叫次數</h3>
         ${Object.keys(s.usage_this_month).length ? `<table class="tbl">${Object.entries(s.usage_this_month).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join("")}</table>` : `<p class="muted small">尚無呼叫紀錄</p>`}
-        <p class="small muted">用量上限設定於 config.json：gemini.monthly_call_limit、google_maps.monthly_call_limit（章程 A8：避免超支）。</p></div>`;
+        <p class="small muted">用量上限設定於 config.json：gemini.monthly_call_limit、google_maps.monthly_call_limit（章程 A8：避免超支）。</p></div>
+      <div class="card"><h3>🔑 修改管理員密碼</h3>
+        <div class="row">
+          <input id="admOldPw" type="password" placeholder="舊密碼" style="max-width:200px">
+          <input id="admNewPw" type="password" placeholder="新密碼（至少 6 碼）" style="max-width:220px">
+          <button id="admPwBtn" class="btn primary sm" type="button">更新密碼</button>
+        </div>
+        <p class="small muted">若部署於 Render 免費版，請同時於 Render Environment 設定 <code>DEFAULT_ADMIN_PASSWORD</code> 與自訂隱藏路徑 <code>ADMIN_PATH</code>。</p></div>`;
+    $("#admPwBtn").onclick = e => withBusy(e.currentTarget, async () => {
+      await API.post("/api/me/password", { old_password: $("#admOldPw").value, new_password: $("#admNewPw").value });
+      $("#admOldPw").value = ""; $("#admNewPw").value = "";
+      toast("✓ 管理員密碼已更新");
+    });
   }
 
   /* ---------- 景點列表 ---------- */
@@ -201,11 +213,11 @@
     const [cfg, files] = await Promise.all([API.get("/api/admin/config"), API.get("/api/admin/json-files")]);
     const f = $("#cfgForm");
     f.elements.gemini_key.value = "";
-    f.elements.gemini_key.placeholder = cfg.gemini.api_key_set ? `已設定（${cfg.gemini.api_key}），輸入新值覆蓋` : "尚未設定（使用規則與預設文字）";
+    f.elements.gemini_key.placeholder = cfg.gemini.api_key_set ? `已設定（末碼 ${cfg.gemini.api_key_tail}），輸入新值覆蓋` : "尚未設定（使用規則與預設文字）";
     f.elements.gemini_model.value = cfg.gemini.model || "";
     f.elements.gemini_limit.value = cfg.gemini.monthly_call_limit ?? 1500;
     f.elements.gmaps_key.value = "";
-    f.elements.gmaps_key.placeholder = cfg.google_maps.api_key_set ? `已設定（${cfg.google_maps.api_key}），輸入新值覆蓋` : "尚未設定（挪威用 Entur，其餘用估算）";
+    f.elements.gmaps_key.placeholder = cfg.google_maps.api_key_set ? `已設定（末碼 ${cfg.google_maps.api_key_tail}），輸入新值覆蓋` : "尚未設定（挪威用 Entur，其餘用估算）";
     f.elements.gmaps_limit.value = cfg.google_maps.monthly_call_limit ?? 1000;
     f.elements.mymemory_email.value = (cfg.translation && cfg.translation.mymemory_email) || "";
     f.elements.user_agent.value = (cfg.http && cfg.http.user_agent) || "";

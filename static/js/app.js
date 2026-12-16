@@ -799,8 +799,7 @@
         <div class="form-grid"><label>${t("name")}<input id="pName" type="text" value="${esc(S.user.name)}"></label>
         <label>${t("pref_lang")}<select id="pLang"><option value="zh-TW">繁體中文</option><option value="en">English</option></select></label></div>
         <div class="row" style="margin-top:.6rem"><button class="btn primary" id="pSave">${t("save")}</button>
-        <button class="btn" id="pLogout">${t("logout")}</button>
-        ${S.user.role === "admin" ? `<a class="btn" href="/admin">🛠 ${t("admin_link")}</a>` : ""}</div>
+        <button class="btn" id="pLogout">${t("logout")}</button></div>
         <details style="margin-top:.8rem"><summary class="small">${t("change_pw")}</summary>
           <input id="pOld" type="password" placeholder="${t("old_pw")}" style="margin-top:.5rem"><input id="pNew" type="password" placeholder="${t("new_pw")}" style="margin-top:.5rem">
           <button class="btn block" id="pPw">${t("save")}</button></details></div>

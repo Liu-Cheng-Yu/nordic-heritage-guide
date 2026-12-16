@@ -33,6 +33,7 @@
   "security": {
     "default_admin_user": "admin",
     "default_admin_password": "admin123",
+    "admin_path": "/admin",
     "session_hours": 12
   },
   "http": {
